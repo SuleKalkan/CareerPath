@@ -22,6 +22,18 @@ export type RoadmapItem = {
   status: "Completed" | "In progress" | "Not started";
   description: string;
   skill?: string;
+  learningResourceId?: string;
+  url?: string;
+};
+
+export type LearningResource = {
+  id: string;
+  title: string;
+  provider: string;
+  type: "Course" | "Certification";
+  description: string;
+  url: string;
+  skills: string[];
 };
 
 export type ExtractedCourse = {
@@ -43,6 +55,7 @@ export type AppData = {
   savedJobIds: string[];
   careerSkills: string[];
   roadmap: RoadmapItem[];
+  learningResources: LearningResource[];
   jobs: Job[];
   courseImport: {
     id: string;
@@ -161,3 +174,5 @@ export const removeProfileSkill = (name: string) =>
 export const removeCourseFile = (id: string) => request<void>(`/profile/course-imports/${encodeURIComponent(id)}`, "DELETE");
 export const confirmCourseImport = (id: string, courses: CourseConfirmation[]) =>
   request<CourseConfirmationResult>(`/profile/course-imports/${encodeURIComponent(id)}/confirm`, "POST", { courses });
+export const addLearningResourceToRoadmap = (resourceId: string) =>
+  request<RoadmapItem>("/roadmap/resources", "POST", { resourceId });

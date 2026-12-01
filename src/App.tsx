@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
+  addLearningResourceToRoadmap,
   addProfileSkill as addProfileSkillRequest,
   confirmCourseImport as confirmCourseImportRequest,
   createRoadmapActivity,
@@ -16,6 +17,7 @@ import {
   type CourseImport,
   type CourseConfirmation,
   type Job,
+  type LearningResource,
   type RoadmapItem,
 } from "./api";
 import FileUpload, { type SelectedFile } from "./FileUpload";
@@ -592,11 +594,67 @@ function JobsView({
   );
 }
 
+function RecommendedLearning({
+  resources,
+  skillsToDevelop,
+  roadmap,
+  onAdd,
+}: {
+  resources: LearningResource[];
+  skillsToDevelop: string[];
+  roadmap: RoadmapItem[];
+  onAdd: (resourceId: string) => Promise<void>;
+}) {
+  const [adding, setAdding] = useState<string | null>(null);
+  const gaps = new Set(skillsToDevelop.map((skill) => skill.toLowerCase()));
+  const onRoadmap = new Set(roadmap.flatMap((item) => (item.learningResourceId ? [item.learningResourceId] : [])));
+  const recommended = resources
+    .map((resource) => ({ resource, matches: resource.skills.filter((skill) => gaps.has(skill.toLowerCase())) }))
+    .filter(({ matches }) => matches.length > 0)
+    .sort((a, b) => b.matches.length - a.matches.length)
+    .slice(0, 6);
+  const handleAdd = async (id: string) => {
+    setAdding(id);
+    try {
+      await onAdd(id);
+    } finally {
+      setAdding(null);
+    }
+  };
+  return (
+    <section className="panel learning-resources">
+      <span className="eyebrow green-text">Close your skill gaps</span>
+      <h3>Recommended learning</h3>
+      <p>Coursera courses and certificates matched to skills you still need.</p>
+      {recommended.length === 0 && <p className="learning-empty">No recommendations right now. You have covered or planned every skill gap.</p>}
+      {recommended.map(({ resource, matches }) => {
+        const added = onRoadmap.has(resource.id);
+        return (
+          <article className="learning-card" key={resource.id}>
+            <div className="learning-meta"><span className="tag">{resource.type}</span><small>{resource.provider}</small></div>
+            <h4>{resource.title}</h4>
+            <p>{resource.description}</p>
+            <div className="learning-skills">{resource.skills.map((skill) => <span key={skill} className={matches.includes(skill) ? "gap" : ""}>{skill}</span>)}</div>
+            <div className="learning-actions">
+              <a href={resource.url} target="_blank" rel="noopener noreferrer">View on Coursera</a>
+              <button disabled={added || adding === resource.id} onClick={() => void handleAdd(resource.id)}>
+                {added ? "On roadmap" : adding === resource.id ? "Adding..." : "Add to roadmap"}
+              </button>
+            </div>
+          </article>
+        );
+      })}
+    </section>
+  );
+}
+
 function RoadmapView({
   roadmap,
   profileSkills,
   careerSkills,
   careerTitle,
+  learningResources,
+  onAddResource,
   addActivity,
   onAddSkill,
   removeActivity,
@@ -618,6 +676,8 @@ function RoadmapView({
   profileSkills: string[];
   careerSkills: string[];
   careerTitle: string;
+  learningResources: LearningResource[];
+  onAddResource: (resourceId: string) => Promise<void>;
   addActivity: (activity: NewRoadmapItem) => Promise<void>;
   onAddSkill: (skill: string) => Promise<void>;
   removeActivity: (id: string) => Promise<void>;
@@ -763,6 +823,12 @@ function RoadmapView({
               ))}
             </div>
           </section>
+          <RecommendedLearning
+            resources={learningResources}
+            skillsToDevelop={skillCoverage.filter(({ status }) => status === "Needs activity" || status === "Planned").map(({ skill }) => skill)}
+            roadmap={roadmap}
+            onAdd={onAddResource}
+          />
           <section className="panel roadmap-courses">
             <span className="stat-icon green"><Icon name="file" /></span>
             <div>
@@ -1053,6 +1119,9 @@ export default function App() {
       skill: trimmedSkill,
     }), `${trimmedSkill} added to your roadmap`);
   };
+  const addLearningResource = (resourceId: string) => {
+    return runMutation(() => addLearningResourceToRoadmap(resourceId), "Learning resource added to your roadmap");
+  };
   const addRoadmapActivity = (activity: NewRoadmapItem) => {
     return runMutation(() => createRoadmapActivity(activity), "Activity added to your roadmap");
   };
@@ -1177,7 +1246,7 @@ export default function App() {
         {view === "home" && <Dashboard setView={setView} jobs={matchedJobs} savedCount={saved.length} careerTitle={careerTitle} />}
         {view === "jobs" && <JobsView jobs={matchedJobs} saved={saved} onToggleSave={toggleSave} onAddSkill={addSkill} />}
         {view === "saved" && <SavedView jobs={matchedJobs} saved={saved} onToggleSave={toggleSave} openJobs={() => setView("jobs")} />}
-        {view === "roadmap" && <RoadmapView roadmap={roadmap} profileSkills={profileSkills} careerSkills={data.careerSkills} careerTitle={careerTitle} addActivity={addRoadmapActivity} onAddSkill={addSkill} removeActivity={removeRoadmapActivity} updateStatus={updateStatus} courseFile={courseFile} importCourses={importCourses} removeCourseFile={removeCourseFile} hasPendingCourseFile={Boolean(pendingCourseFile)} courseUploadStatus={courseUploadStatus} courseUploadError={courseUploadError} courseUploadResultStatus={courseUploadResultStatus} courseImport={data.courseImport} confirmingCourses={confirmingCourses} courseConfirmError={courseConfirmError} onConfirmCourses={confirmCourses} onUploadCourseFile={() => void submitCourseFile()} />}
+        {view === "roadmap" && <RoadmapView roadmap={roadmap} profileSkills={profileSkills} careerSkills={data.careerSkills} careerTitle={careerTitle} learningResources={data.learningResources} onAddResource={addLearningResource} addActivity={addRoadmapActivity} onAddSkill={addSkill} removeActivity={removeRoadmapActivity} updateStatus={updateStatus} courseFile={courseFile} importCourses={importCourses} removeCourseFile={removeCourseFile} hasPendingCourseFile={Boolean(pendingCourseFile)} courseUploadStatus={courseUploadStatus} courseUploadError={courseUploadError} courseUploadResultStatus={courseUploadResultStatus} courseImport={data.courseImport} confirmingCourses={confirmingCourses} courseConfirmError={courseConfirmError} onConfirmCourses={confirmCourses} onUploadCourseFile={() => void submitCourseFile()} />}
         {view === "profile" && <ProfileView skills={profileSkills} displayName={displayName} careerTitle={careerTitle} onAddSkill={addProfileSkill} onRemoveSkill={removeProfileSkill} courseFile={courseFile} onUploadFile={importCourses} onRemoveFile={removeCourseFile} hasPendingCourseFile={Boolean(pendingCourseFile)} courseUploadStatus={courseUploadStatus} courseUploadError={courseUploadError} courseUploadResultStatus={courseUploadResultStatus} courseImport={data.courseImport} confirmingCourses={confirmingCourses} courseConfirmError={courseConfirmError} completedCourses={data.completedCourses} onConfirmCourses={confirmCourses} onUploadCourseFile={() => void submitCourseFile()} />}
       </main>
       {toast && <div className={`toast ${toastIsError ? "error" : ""}`}><span><Icon name={toastIsError ? "close" : "check"} size={16} /></span>{toast}</div>}

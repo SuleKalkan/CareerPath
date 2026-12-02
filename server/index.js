@@ -11,9 +11,17 @@ import {
 } from "./course-extraction.js";
 import { prepareExtractedCourses } from "./course-data.js";
 import { parseCoursePdf } from "./pdf-course-extraction.js";
+import { validateProductionEnvironment } from "./environment.js";
 
-dotenv.config({ path: ".env.local" });
-dotenv.config();
+if (process.env.NODE_ENV !== "production") {
+  dotenv.config({ path: ".env.local" });
+  dotenv.config();
+}
+
+validateProductionEnvironment();
+if (process.env.NODE_ENV === "production") {
+  throw new Error("This demo API has no authentication and must not run in production.");
+}
 
 const app = express();
 const prisma = new PrismaClient();
@@ -51,9 +59,6 @@ const maxMultipartOverhead = 128 * 1024;
 const acceptedCsvMediaTypes = new Set(["", "text/csv", "text/plain", "application/vnd.ms-excel"]);
 const acceptedPdfMediaTypes = new Set(["", "application/pdf"]);
 
-if (process.env.NODE_ENV === "production") {
-  throw new Error("This demo API has no authentication and must not run in production.");
-}
 if (!Number.isInteger(port) || port < 1 || port > 65535) {
   throw new Error("API_PORT must be a valid TCP port.");
 }

@@ -10,6 +10,7 @@
     "build": "vite build",
     "preview": "vite preview",
     "format": "oxfmt",
+    "check:tracked-env": "node scripts/check-tracked-env-files.mjs",
     "test": "vitest run",
     "test:run": "vitest run",
     "db:generate": "dotenv -e .env.local -- prisma generate",

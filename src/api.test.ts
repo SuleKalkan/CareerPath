@@ -1,5 +1,11 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { isCourseImport, loadAppData, saveJob, uploadCourseFileForExtraction } from "./api";
+import {
+  addLearningResourceToRoadmap,
+  isCourseImport,
+  loadAppData,
+  saveJob,
+  uploadCourseFileForExtraction,
+} from "./api";
 
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -140,5 +146,23 @@ describe("API sessions", () => {
     expect(fetchMock).toHaveBeenCalledTimes(2);
     expect(fetchMock).toHaveBeenNthCalledWith(1, "/api/demo/maya");
     expect(fetchMock).toHaveBeenNthCalledWith(2, "/api/demo/jordan");
+describe("addLearningResourceToRoadmap", () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("posts only the resource id", async () => {
+    const fetchMock = vi.fn().mockResolvedValue(new Response(JSON.stringify({ id: "a1" }), { status: 201 }));
+    vi.stubGlobal("fetch", fetchMock);
+    await addLearningResourceToRoadmap("res-1");
+    expect(fetchMock).toHaveBeenCalledWith("/api/roadmap/resources", expect.objectContaining({
+      method: "POST",
+      body: JSON.stringify({ resourceId: "res-1" }),
+    }));
+  });
+
+  it("surfaces the server message when the resource is already on the roadmap", async () => {
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(
+      new Response(JSON.stringify({ error: "Python for Everybody is already on your roadmap." }), { status: 409 }),
+    ));
+    await expect(addLearningResourceToRoadmap("res-1")).rejects.toThrow("already on your roadmap");
   });
 });

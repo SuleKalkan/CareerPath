@@ -57,6 +57,7 @@ model Skill {
   jobSkills         JobSkill[]
   roadmapActivities RoadmapActivity[]
   studentSkills     StudentSkill[]
+  learningResources LearningResourceSkill[]
 
   @@map("skills")
 }
@@ -158,25 +159,28 @@ model Roadmap {
 }
 
 model RoadmapActivity {
-  id                String                 @id @default(uuid()) @db.Uuid
-  roadmapId         String                 @map("roadmap_id") @db.Uuid
-  preparationStepId String?                @map("preparation_step_id") @db.Uuid
-  skillId           String?                @map("skill_id") @db.Uuid
-  studentCourseId   String?                @unique @map("student_course_id") @db.Uuid
-  title             String                 @db.VarChar(100)
-  category          ActivityCategory
-  duration          String                 @default("Flexible") @db.VarChar(40)
-  description       String                 @db.VarChar(240)
-  status            ActivityStatus         @default(NOT_STARTED)
-  position          Int                    @default(0)
-  createdAt         DateTime               @default(now()) @map("created_at") @db.Timestamptz(6)
-  updatedAt         DateTime               @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
-  preparationStep   CareerPreparationStep? @relation(fields: [preparationStepId], references: [id])
-  roadmap           Roadmap                @relation(fields: [roadmapId], references: [id], onDelete: Cascade)
-  skill             Skill?                 @relation(fields: [skillId], references: [id])
-  studentCourse     StudentCourse?         @relation(fields: [studentCourseId], references: [id])
+  id                 String                 @id @default(uuid()) @db.Uuid
+  roadmapId          String                 @map("roadmap_id") @db.Uuid
+  preparationStepId  String?                @map("preparation_step_id") @db.Uuid
+  skillId            String?                @map("skill_id") @db.Uuid
+  studentCourseId    String?                @unique @map("student_course_id") @db.Uuid
+  learningResourceId String?                @map("learning_resource_id") @db.Uuid
+  title              String                 @db.VarChar(100)
+  category           ActivityCategory
+  duration           String                 @default("Flexible") @db.VarChar(40)
+  description        String                 @db.VarChar(240)
+  status             ActivityStatus         @default(NOT_STARTED)
+  position           Int                    @default(0)
+  createdAt          DateTime               @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt          DateTime               @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+  preparationStep    CareerPreparationStep? @relation(fields: [preparationStepId], references: [id])
+  roadmap            Roadmap                @relation(fields: [roadmapId], references: [id], onDelete: Cascade)
+  skill              Skill?                 @relation(fields: [skillId], references: [id])
+  studentCourse      StudentCourse?         @relation(fields: [studentCourseId], references: [id])
+  learningResource   LearningResource?      @relation(fields: [learningResourceId], references: [id])
 
   @@unique([roadmapId, preparationStepId])
+  @@unique([roadmapId, learningResourceId])
   @@index([roadmapId, position])
   @@index([skillId, status])
   @@map("roadmap_activities")
@@ -242,21 +246,47 @@ model ExtractedCourse {
 }
 
 model StudentCourse {
-  id               String                 @id @default(uuid()) @db.Uuid
-  userId           String                 @map("user_id") @db.Uuid
-  courseId         String?                @map("course_id") @db.Uuid
-  courseTitle      String                 @map("course_title") @db.VarChar(200)
-  deduplicationKey String                 @map("deduplication_key") @db.VarChar(300)
-  createdAt        DateTime               @default(now()) @map("created_at") @db.Timestamptz(6)
+  id               String           @id @default(uuid()) @db.Uuid
+  userId           String           @map("user_id") @db.Uuid
+  courseId         String?          @map("course_id") @db.Uuid
+  courseTitle      String           @map("course_title") @db.VarChar(200)
+  deduplicationKey String           @map("deduplication_key") @db.VarChar(300)
+  createdAt        DateTime         @default(now()) @map("created_at") @db.Timestamptz(6)
   extraction       ExtractedCourse?
   roadmapActivity  RoadmapActivity?
-  course           Course?                @relation(fields: [courseId], references: [id])
-  user             User                   @relation(fields: [userId], references: [id], onDelete: Cascade)
+  course           Course?          @relation(fields: [courseId], references: [id])
+  user             User             @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@unique([userId, deduplicationKey])
   @@index([userId, createdAt])
   @@index([courseId])
   @@map("student_courses")
+}
+
+model LearningResource {
+  id                String                  @id @default(uuid()) @db.Uuid
+  title             String                  @db.VarChar(100)
+  provider          String                  @default("Coursera") @db.VarChar(80)
+  type              LearningResourceType
+  description       String                  @db.VarChar(240)
+  url               String                  @db.VarChar(2048)
+  createdAt         DateTime                @default(now()) @map("created_at") @db.Timestamptz(6)
+  skills            LearningResourceSkill[]
+  roadmapActivities RoadmapActivity[]
+
+  @@unique([provider, url])
+  @@map("learning_resources")
+}
+
+model LearningResourceSkill {
+  learningResourceId String           @map("learning_resource_id") @db.Uuid
+  skillId            String           @map("skill_id") @db.Uuid
+  learningResource   LearningResource @relation(fields: [learningResourceId], references: [id], onDelete: Cascade)
+  skill              Skill            @relation(fields: [skillId], references: [id], onDelete: Cascade)
+
+  @@id([learningResourceId, skillId])
+  @@index([skillId])
+  @@map("learning_resource_skills")
 }
 
 model Employer {
@@ -386,6 +416,13 @@ enum ExtractedCourseReviewStatus {
   REMOVED
 
   @@map("extracted_course_review_status")
+}
+
+enum LearningResourceType {
+  COURSE
+  CERTIFICATION
+
+  @@map("learning_resource_type")
 }
 
 enum JobType {

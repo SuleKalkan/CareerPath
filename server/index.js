@@ -14,9 +14,17 @@ import {
 } from "./course-extraction.js";
 import { prepareExtractedCourses } from "./course-data.js";
 import { parseCoursePdf } from "./pdf-course-extraction.js";
+import { validateProductionEnvironment } from "./environment.js";
 
-dotenv.config({ path: ".env.local" });
-dotenv.config();
+if (process.env.NODE_ENV !== "production") {
+  dotenv.config({ path: ".env.local" });
+  dotenv.config();
+}
+
+validateProductionEnvironment();
+if (process.env.NODE_ENV === "production") {
+  throw new Error("This demo API has no authentication and must not run in production.");
+}
 
 const authentication = createAuth0Authentication();
 const app = express();
@@ -106,6 +114,21 @@ function mapActivity(activity) {
     status: statusMap[activity.status],
     description: activity.description,
     ...(activity.skill ? { skill: activity.skill.name } : {}),
+    ...(activity.learningResource
+      ? { learningResourceId: activity.learningResource.id, url: activity.learningResource.url }
+      : {}),
+  };
+}
+
+function mapLearningResource(resource) {
+  return {
+    id: resource.id,
+    title: resource.title,
+    provider: resource.provider,
+    type: resource.type === "CERTIFICATION" ? "Certification" : "Course",
+    description: resource.description,
+    url: resource.url,
+    skills: resource.skills.map(({ skill }) => skill.name).sort((a, b) => a.localeCompare(b)),
   };
 }
 
@@ -315,7 +338,7 @@ async function getAuthenticatedContext(request) {
         include: {
           activities: {
             orderBy: [{ position: "asc" }, { createdAt: "asc" }],
-            include: { skill: true },
+            include: { skill: true, learningResource: true },
           },
         },
       })
@@ -341,6 +364,10 @@ async function buildBootstrap(request) {
     },
   });
   const savedIds = new Set(user.savedJobs.map(({ jobId }) => jobId));
+  const learningResources = await prisma.learningResource.findMany({
+    orderBy: [{ type: "desc" }, { title: "asc" }],
+    include: { skills: { include: { skill: true } } },
+  });
 
   return {
     user: {
@@ -359,6 +386,7 @@ async function buildBootstrap(request) {
       .map(({ skill }) => skill.name)
       .sort((a, b) => a.localeCompare(b)),
     roadmap: activities.map(mapActivity),
+    learningResources: learningResources.map(mapLearningResource),
     courseImport: user.courseImports[0] ? mapCourseImport(user.courseImports[0]) : null,
     completedCourses: user.courses.map((course) => ({
       id: course.id,
@@ -479,6 +507,62 @@ app.post("/api/roadmap/activities", authentication.authenticate, async (request,
 
 app.patch("/api/roadmap/activities/:activityId", authentication.authenticate, async (request, response) => {
   const { roadmap } = await getAuthenticatedContext(request);
+const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+
+app.get("/api/learning-resources", async (request, response) => {
+  const skill = typeof request.query.skill === "string" ? normalize(request.query.skill) : "";
+  const resources = await prisma.learningResource.findMany({
+    where: skill ? { skills: { some: { skill: { normalizedName: skill } } } } : undefined,
+    orderBy: [{ type: "desc" }, { title: "asc" }],
+    include: { skills: { include: { skill: true } } },
+  });
+  response.json(resources.map(mapLearningResource));
+});
+
+app.post("/api/roadmap/resources", async (request, response) => {
+  const { roadmap } = await getDemoContext();
+  if (!roadmap) throw httpError(409, "Set a target career before editing a roadmap.");
+  const resourceId = request.body?.resourceId;
+  if (typeof resourceId !== "string" || !uuidPattern.test(resourceId)) {
+    throw httpError(400, "resourceId must be a valid learning resource id.");
+  }
+  const resource = await prisma.learningResource.findUnique({
+    where: { id: resourceId },
+    include: { skills: { include: { skill: true } } },
+  });
+  if (!resource) throw httpError(404, "Learning resource not found.");
+  const existing = await prisma.roadmapActivity.findFirst({
+    where: { roadmapId: roadmap.id, learningResourceId: resource.id },
+    select: { id: true },
+  });
+  if (existing) throw httpError(409, `${resource.title} is already on your roadmap.`);
+
+  const careerSkillIds = new Set(
+    (await prisma.careerSkill.findMany({ where: { careerId: roadmap.careerId }, select: { skillId: true } }))
+      .map(({ skillId }) => skillId),
+  );
+  const relatedSkill = resource.skills.find(({ skillId }) => careerSkillIds.has(skillId))?.skill
+    || resource.skills[0]?.skill
+    || null;
+  const latest = roadmap.activities.reduce((max, activity) => Math.max(max, activity.position), -1);
+  const activity = await prisma.roadmapActivity.create({
+    data: {
+      roadmapId: roadmap.id,
+      skillId: relatedSkill?.id,
+      learningResourceId: resource.id,
+      title: resource.title,
+      category: "COURSE",
+      duration: resource.type === "CERTIFICATION" ? "Certificate program" : "Self-paced",
+      description: resource.description,
+      position: latest + 1,
+    },
+    include: { skill: true, learningResource: true },
+  });
+  response.status(201).json(mapActivity(activity));
+});
+
+app.patch("/api/roadmap/activities/:activityId", async (request, response) => {
+  const { roadmap } = await getDemoContext();
   if (!roadmap) throw httpError(404, "Roadmap not found.");
   const status = Object.entries(statusMap).find(([, label]) => label === request.body?.status)?.[0];
   if (!status) throw httpError(400, "Choose a valid activity status.");
@@ -490,6 +574,8 @@ app.patch("/api/roadmap/activities/:activityId", authentication.authenticate, as
   const activity = await prisma.roadmapActivity.findUnique({
     where: { id: request.params.activityId, roadmapId: roadmap.id },
     include: { skill: true },
+    where: { id: request.params.activityId },
+    include: { skill: true, learningResource: true },
   });
   if (!activity) throw httpError(404, "Roadmap activity not found.");
   response.json(mapActivity(activity));

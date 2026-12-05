@@ -22,6 +22,18 @@ export type RoadmapItem = {
   status: "Completed" | "In progress" | "Not started";
   description: string;
   skill?: string;
+  learningResourceId?: string;
+  url?: string;
+};
+
+export type LearningResource = {
+  id: string;
+  title: string;
+  provider: string;
+  type: "Course" | "Certification";
+  description: string;
+  url: string;
+  skills: string[];
 };
 
 export type ExtractedCourse = {
@@ -52,6 +64,7 @@ export type AppData = {
   savedJobIds: string[];
   careerSkills: string[];
   roadmap: RoadmapItem[];
+  learningResources: LearningResource[];
   jobs: Job[];
   courseImport: {
     id: string;
@@ -466,4 +479,34 @@ export async function confirmCourseImport(
     "POST",
     { courses },
   );
+}
+export async function addLearningResourceToRoadmap(
+  session: ApiSession,
+  resourceId: string,
+): Promise<RoadmapItem> {
+  if (session.mode === "demo") {
+    const data = getDemoData(session);
+    const resource = data.learningResources.find((item) => item.id === resourceId);
+
+    if (!resource) {
+      throw new Error("Learning resource could not be found.");
+    }
+
+    const activity: RoadmapItem = {
+      id: `demo-roadmap-${Date.now()}`,
+      title: resource.title,
+      category: "Course",
+      duration: resource.type === "Certification" ? "Certificate program" : "Self-paced",
+      status: "Not started",
+      description: resource.description,
+      learningResourceId: resource.id,
+      url: resource.url,
+      skill: resource.skills[0],
+    };
+
+    data.roadmap.push(activity);
+    return structuredClone(activity);
+  }
+
+  return request<RoadmapItem>("/roadmap/resources", session, "POST", { resourceId });
 }

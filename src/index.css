@@ -320,3 +320,20 @@ button { cursor: pointer; }
   .activity-modal { padding: 25px 20px; }.modal-footer { align-items: stretch; flex-direction: column; gap: 14px; }.activity-actions { flex-direction: column-reverse; }
   .inline-form { flex-wrap: wrap; }.inline-form input { width: 100%; flex-basis: 100%; min-height: 42px; }
 }
+
+.learning-resources { display: grid; gap: 12px; }
+.learning-resources h3 { font-size: 16px; margin: 0; }
+.learning-resources > p { color: var(--muted); font-size: 11px; margin: 0; }
+.learning-empty { color: var(--muted); font-size: 11px; }
+.learning-card { display: grid; gap: 7px; padding: 12px; border: 1px solid var(--line); border-radius: 10px; background: #fff; }
+.learning-card h4 { margin: 0; font-size: 13px; }
+.learning-card p { margin: 0; color: var(--muted); font-size: 11px; }
+.learning-meta { display: flex; align-items: center; justify-content: space-between; }
+.learning-meta small { color: var(--muted); font-size: 10px; }
+.learning-skills { display: flex; flex-wrap: wrap; gap: 5px; }
+.learning-skills span { background: var(--surface-soft); color: var(--ink-soft); border-radius: 5px; padding: 3px 6px; font-size: 9px; font-weight: 700; }
+.learning-skills span.gap { background: var(--green-soft); color: var(--green); }
+.learning-actions { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 3px; }
+.learning-actions a { color: var(--green); font-size: 11px; font-weight: 700; text-decoration: underline; }
+.learning-actions button { border: 0; background: var(--green-soft); color: var(--green); padding: 6px 10px; border-radius: 6px; font-size: 10px; font-weight: 700; cursor: pointer; }
+.learning-actions button:disabled { opacity: .6; cursor: default; }

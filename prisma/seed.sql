@@ -230,4 +230,44 @@ INSERT INTO saved_jobs (user_id, job_id) VALUES
   ('10000000-0000-4000-8000-000000000002', '60000000-0000-4000-8000-000000000004')
 ON CONFLICT DO NOTHING;
 
+INSERT INTO learning_resources (id, title, provider, type, description, url) VALUES
+  ('70000000-0000-4000-8000-000000000001', 'Google Cybersecurity Certificate', 'Coursera', 'CERTIFICATION', 'Entry-level cybersecurity certificate covering security fundamentals, Linux, SQL, Python, and SIEM tools.', 'https://www.coursera.org/professional-certificates/google-cybersecurity'),
+  ('70000000-0000-4000-8000-000000000002', 'Google IT Support Certificate', 'Coursera', 'CERTIFICATION', 'Beginner IT certificate covering networking, operating systems, and system administration.', 'https://www.coursera.org/professional-certificates/google-it-support'),
+  ('70000000-0000-4000-8000-000000000003', 'Python for Everybody', 'Coursera', 'COURSE', 'Learn to program and analyze data with Python, starting from the basics.', 'https://www.coursera.org/specializations/python'),
+  ('70000000-0000-4000-8000-000000000004', 'Google Data Analytics Certificate', 'Coursera', 'CERTIFICATION', 'Learn data cleaning, analysis, and visualization with spreadsheets, SQL, and Tableau.', 'https://www.coursera.org/professional-certificates/google-data-analytics'),
+  ('70000000-0000-4000-8000-000000000005', 'AWS Cloud Practitioner Essentials', 'Coursera', 'COURSE', 'Foundational overview of AWS cloud concepts, services, security, and pricing.', 'https://www.coursera.org/learn/aws-cloud-practitioner-essentials'),
+  ('70000000-0000-4000-8000-000000000006', 'Version Control with Git', 'Coursera', 'COURSE', 'Learn Git workflows for tracking changes and collaborating on code.', 'https://www.coursera.org/learn/version-control-with-git'),
+  ('70000000-0000-4000-8000-000000000007', 'Excel Skills for Business', 'Coursera', 'COURSE', 'Build spreadsheet skills for organizing, analyzing, and presenting data in Excel.', 'https://www.coursera.org/specializations/excel'),
+  ('70000000-0000-4000-8000-000000000008', 'Data Visualization with Tableau', 'Coursera', 'COURSE', 'Create interactive dashboards and data stories using Tableau.', 'https://www.coursera.org/specializations/data-visualization'),
+  ('70000000-0000-4000-8000-000000000009', 'Algorithms Specialization', 'Coursera', 'COURSE', 'Study core algorithm design techniques and the data structures behind them.', 'https://www.coursera.org/specializations/algorithms'),
+  ('70000000-0000-4000-8000-000000000010', 'Meta Front-End Developer Certificate', 'Coursera', 'CERTIFICATION', 'Learn to build user interfaces with React, JavaScript, and Git.', 'https://www.coursera.org/professional-certificates/meta-front-end-developer'),
+  ('70000000-0000-4000-8000-000000000011', 'Java Programming and Software Engineering Fundamentals', 'Coursera', 'COURSE', 'Learn Java programming and core software engineering practices.', 'https://www.coursera.org/specializations/java-programming'),
+  ('70000000-0000-4000-8000-000000000012', 'Introduction to Containers with Docker', 'Coursera', 'COURSE', 'Learn how to build and run containerized applications with Docker.', 'https://www.coursera.org/learn/introduction-to-containers-w-docker-kubernetes-openshift')
+ON CONFLICT DO NOTHING;
+
+INSERT INTO learning_resource_skills (learning_resource_id, skill_id) VALUES
+  ('70000000-0000-4000-8000-000000000001', '30000000-0000-4000-8000-000000000001'),
+  ('70000000-0000-4000-8000-000000000001', '30000000-0000-4000-8000-000000000002'),
+  ('70000000-0000-4000-8000-000000000001', '30000000-0000-4000-8000-000000000003'),
+  ('70000000-0000-4000-8000-000000000001', '30000000-0000-4000-8000-000000000004'),
+  ('70000000-0000-4000-8000-000000000001', '30000000-0000-4000-8000-000000000005'),
+  ('70000000-0000-4000-8000-000000000002', '30000000-0000-4000-8000-000000000001'),
+  ('70000000-0000-4000-8000-000000000002', '30000000-0000-4000-8000-000000000002'),
+  ('70000000-0000-4000-8000-000000000003', '30000000-0000-4000-8000-000000000003'),
+  ('70000000-0000-4000-8000-000000000004', '30000000-0000-4000-8000-000000000009'),
+  ('70000000-0000-4000-8000-000000000004', '30000000-0000-4000-8000-000000000011'),
+  ('70000000-0000-4000-8000-000000000004', '30000000-0000-4000-8000-000000000012'),
+  ('70000000-0000-4000-8000-000000000004', '30000000-0000-4000-8000-000000000013'),
+  ('70000000-0000-4000-8000-000000000005', '30000000-0000-4000-8000-000000000010'),
+  ('70000000-0000-4000-8000-000000000006', '30000000-0000-4000-8000-000000000007'),
+  ('70000000-0000-4000-8000-000000000007', '30000000-0000-4000-8000-000000000011'),
+  ('70000000-0000-4000-8000-000000000008', '30000000-0000-4000-8000-000000000013'),
+  ('70000000-0000-4000-8000-000000000009', '30000000-0000-4000-8000-000000000008'),
+  ('70000000-0000-4000-8000-000000000009', '30000000-0000-4000-8000-000000000017'),
+  ('70000000-0000-4000-8000-000000000010', '30000000-0000-4000-8000-000000000006'),
+  ('70000000-0000-4000-8000-000000000010', '30000000-0000-4000-8000-000000000007'),
+  ('70000000-0000-4000-8000-000000000011', '30000000-0000-4000-8000-000000000016'),
+  ('70000000-0000-4000-8000-000000000012', '30000000-0000-4000-8000-000000000014')
+ON CONFLICT DO NOTHING;
+
 COMMIT;

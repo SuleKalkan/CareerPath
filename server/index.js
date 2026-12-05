@@ -3,6 +3,9 @@ import { Readable } from "node:stream";
 import dotenv from "dotenv";
 import express from "express";
 import { Prisma, PrismaClient } from "@prisma/client";
+import { createAuth0Authentication } from "./auth.js";
+import { resolveOrProvisionUser } from "./userIdentity.js";
+import { removeCourseImport } from "./courseImportData.js";
 import {
   findCatalogMatch,
   isDuplicateCourse,
@@ -15,11 +18,11 @@ import { parseCoursePdf } from "./pdf-course-extraction.js";
 dotenv.config({ path: ".env.local" });
 dotenv.config();
 
+const authentication = createAuth0Authentication();
 const app = express();
 const prisma = new PrismaClient();
 const host = process.env.API_HOST || "127.0.0.1";
 const port = Number(process.env.API_PORT || 3001);
-const demoUserId = process.env.DEMO_USER_ID || "10000000-0000-4000-8000-000000000002";
 const categoryMap = {
   SKILL: "Skill",
   COURSE: "Course",
@@ -50,19 +53,21 @@ const maxFileSize = 10 * 1024 * 1024;
 const maxMultipartOverhead = 128 * 1024;
 const acceptedCsvMediaTypes = new Set(["", "text/csv", "text/plain", "application/vnd.ms-excel"]);
 const acceptedPdfMediaTypes = new Set(["", "application/pdf"]);
+const demoUserIds = new Map([
+  ["maya", "10000000-0000-4000-8000-000000000001"],
+  ["jordan", "10000000-0000-4000-8000-000000000002"],
+]);
 
-if (process.env.NODE_ENV === "production") {
-  throw new Error("This demo API has no authentication and must not run in production.");
-}
 if (!Number.isInteger(port) || port < 1 || port > 65535) {
   throw new Error("API_PORT must be a valid TCP port.");
 }
-if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(demoUserId)) {
-  throw new Error("DEMO_USER_ID must be a UUID.");
-}
-
 app.disable("x-powered-by");
 app.use(express.json({ limit: "1mb" }));
+app.use("/api", (_request, response, next) => {
+  response.set("Cache-Control", "no-store");
+  next();
+});
+if (authentication.apiRouter) app.use("/api", authentication.apiRouter);
 
 function httpError(status, message) {
   const error = new Error(message);
@@ -203,9 +208,69 @@ async function readCourseUpload(request) {
   };
 }
 
-async function getDemoContext() {
+async function getAuthenticatedContext(request) {
+  if (request.authContext?.demo) {
+    const user = await prisma.user.findUnique({
+      where: { id: request.authContext.demoUserId, auth0Subject: null },
+      include: {
+        profile: {
+          include: {
+            targetCareer: {
+              include: { careerSkills: { include: { skill: true } } },
+            },
+          },
+        },
+        skills: { include: { skill: true } },
+        savedJobs: { select: { jobId: true } },
+        courses: {
+          orderBy: { createdAt: "desc" },
+          include: {
+            course: {
+              include: { skills: { include: { skill: true } } },
+            },
+          },
+        },
+        courseImports: {
+          orderBy: { createdAt: "desc" },
+          take: 1,
+          include: {
+            extractedCourses: {
+              orderBy: { createdAt: "asc" },
+              include: {
+                recognizedCourse: {
+                  include: { skills: { include: { skill: true } } },
+                },
+              },
+            },
+          },
+        },
+      },
+    });
+    if (!user) {
+      throw httpError(503, "The demo user is unavailable. Seed the local database and try again.");
+    }
+    const careerId = user.profile?.targetCareerId;
+    const roadmap = careerId
+      ? await prisma.roadmap.findUnique({
+          where: { userId_careerId: { userId: user.id, careerId } },
+          include: {
+            activities: {
+              orderBy: [{ position: "asc" }, { createdAt: "asc" }],
+              include: { skill: true },
+            },
+          },
+        })
+      : null;
+    return { user, roadmap, activities: roadmap?.activities || [] };
+  }
+
+  const { sub } = request.authContext;
+  await resolveOrProvisionUser(
+    prisma,
+    { subject: sub, accessToken: request.auth0.token },
+  );
   const user = await prisma.user.findUnique({
-    where: { id: demoUserId },
+    where: { auth0Subject: sub },
     include: {
       profile: {
         include: {
@@ -241,7 +306,7 @@ async function getDemoContext() {
     },
   });
   if (!user) {
-    throw httpError(503, "Demo user not found. Apply the Prisma migration and seed data first.");
+    throw httpError(401, "The authenticated user could not be resolved.");
   }
   const careerId = user.profile?.targetCareerId;
   const roadmap = careerId
@@ -258,8 +323,8 @@ async function getDemoContext() {
   return { user, roadmap, activities: roadmap?.activities || [] };
 }
 
-async function buildBootstrap() {
-  const { user, roadmap, activities } = await getDemoContext();
+async function buildBootstrap(request) {
+  const { user, roadmap, activities } = await getAuthenticatedContext(request);
   const acquired = new Set([
     ...user.skills.map(({ skill }) => skill.normalizedName),
     ...user.courses.flatMap((course) => course.course?.skills.map(({ skill }) => skill.normalizedName) || []),
@@ -282,6 +347,11 @@ async function buildBootstrap() {
       id: user.id,
       displayName: user.displayName,
       career: user.profile?.targetCareer?.title || null,
+      university: user.profile?.university || null,
+      college: user.profile?.college || null,
+      concentration: user.profile?.concentration || null,
+      academicLevel: user.profile?.academicLevel || null,
+      expectedGraduation: user.profile?.expectedGraduation?.toISOString().slice(0, 10) || null,
     },
     profileSkills: user.skills.map(({ skill }) => skill.name),
     savedJobIds: [...savedIds],
@@ -325,12 +395,20 @@ app.get("/api/health", async (_request, response) => {
   response.json({ status: "ok" });
 });
 
-app.get("/api/bootstrap", async (_request, response) => {
-  response.json(await buildBootstrap());
+app.get("/api/demo/:demoStudentId", async (request, response) => {
+  const demoUserId = demoUserIds.get(request.params.demoStudentId);
+  if (!demoUserId) throw httpError(404, "Demo profile not found.");
+  response.json(await buildBootstrap({
+    authContext: { demo: true, demoUserId },
+  }));
 });
 
-app.post("/api/jobs/:jobId/saved", async (request, response) => {
-  const { user } = await getDemoContext();
+app.get("/api/bootstrap", authentication.authenticate, async (request, response) => {
+  response.json(await buildBootstrap(request));
+});
+
+app.post("/api/jobs/:jobId/saved", authentication.authenticate, async (request, response) => {
+  const { user } = await getAuthenticatedContext(request);
   const job = await prisma.jobOpportunity.findFirst({
     where: { id: request.params.jobId, status: "ACTIVE" },
     select: { id: true },
@@ -344,14 +422,14 @@ app.post("/api/jobs/:jobId/saved", async (request, response) => {
   response.status(204).end();
 });
 
-app.delete("/api/jobs/:jobId/saved", async (request, response) => {
-  const { user } = await getDemoContext();
+app.delete("/api/jobs/:jobId/saved", authentication.authenticate, async (request, response) => {
+  const { user } = await getAuthenticatedContext(request);
   await prisma.savedJob.deleteMany({ where: { userId: user.id, jobId: request.params.jobId } });
   response.status(204).end();
 });
 
-app.post("/api/roadmap/activities", async (request, response) => {
-  const { roadmap } = await getDemoContext();
+app.post("/api/roadmap/activities", authentication.authenticate, async (request, response) => {
+  const { roadmap } = await getAuthenticatedContext(request);
   if (!roadmap) throw httpError(409, "Set a target career before editing a roadmap.");
   const { title, category, duration = "Flexible", description, skill } = request.body || {};
   if (typeof title !== "string" || !title.trim() || title.trim().length > 100) {
@@ -399,8 +477,8 @@ app.post("/api/roadmap/activities", async (request, response) => {
   response.status(201).json(mapActivity(activity));
 });
 
-app.patch("/api/roadmap/activities/:activityId", async (request, response) => {
-  const { roadmap } = await getDemoContext();
+app.patch("/api/roadmap/activities/:activityId", authentication.authenticate, async (request, response) => {
+  const { roadmap } = await getAuthenticatedContext(request);
   if (!roadmap) throw httpError(404, "Roadmap not found.");
   const status = Object.entries(statusMap).find(([, label]) => label === request.body?.status)?.[0];
   if (!status) throw httpError(400, "Choose a valid activity status.");
@@ -410,14 +488,15 @@ app.patch("/api/roadmap/activities/:activityId", async (request, response) => {
   });
   if (!updated.count) throw httpError(404, "Roadmap activity not found.");
   const activity = await prisma.roadmapActivity.findUnique({
-    where: { id: request.params.activityId },
+    where: { id: request.params.activityId, roadmapId: roadmap.id },
     include: { skill: true },
   });
+  if (!activity) throw httpError(404, "Roadmap activity not found.");
   response.json(mapActivity(activity));
 });
 
-app.delete("/api/roadmap/activities/:activityId", async (request, response) => {
-  const { roadmap } = await getDemoContext();
+app.delete("/api/roadmap/activities/:activityId", authentication.authenticate, async (request, response) => {
+  const { roadmap } = await getAuthenticatedContext(request);
   if (!roadmap) throw httpError(404, "Roadmap not found.");
   const deleted = await prisma.roadmapActivity.deleteMany({
     where: { id: request.params.activityId, roadmapId: roadmap.id },
@@ -426,8 +505,8 @@ app.delete("/api/roadmap/activities/:activityId", async (request, response) => {
   response.status(204).end();
 });
 
-app.post("/api/profile/skills", async (request, response) => {
-  const { user } = await getDemoContext();
+app.post("/api/profile/skills", authentication.authenticate, async (request, response) => {
+  const { user } = await getAuthenticatedContext(request);
   const name = request.body?.name;
   if (typeof name !== "string" || !name.trim() || name.trim().length > 120) {
     throw httpError(400, "name is required and must be 120 characters or fewer.");
@@ -446,8 +525,8 @@ app.post("/api/profile/skills", async (request, response) => {
   response.status(201).json({ name: skill.name });
 });
 
-app.delete("/api/profile/skills/:normalizedName", async (request, response) => {
-  const { user } = await getDemoContext();
+app.delete("/api/profile/skills/:normalizedName", authentication.authenticate, async (request, response) => {
+  const { user } = await getAuthenticatedContext(request);
   const normalizedName = normalize(request.params.normalizedName);
   await prisma.studentSkill.deleteMany({
     where: { userId: user.id, skill: { normalizedName } },
@@ -455,7 +534,7 @@ app.delete("/api/profile/skills/:normalizedName", async (request, response) => {
   response.status(204).end();
 });
 
-app.post("/api/profile/course-imports", async (request, response) => {
+app.post("/api/profile/course-imports", authentication.authenticate, async (request, response) => {
   if (!request.is("multipart/form-data")) {
     throw httpError(415, "Course upload requires a CSV or PDF file in multipart form data.");
   }
@@ -468,7 +547,7 @@ app.post("/api/profile/course-imports", async (request, response) => {
   } catch (error) {
     throw httpError(422, error.message || "The CSV could not be read.");
   }
-  const { user } = await getDemoContext();
+  const { user } = await getAuthenticatedContext(request);
 
   const catalog = await prisma.course.findMany({
     select: {
@@ -505,11 +584,11 @@ app.post("/api/profile/course-imports", async (request, response) => {
       })),
     });
     await transaction.courseImport.update({
-      where: { id: courseImport.id },
+      where: { id: courseImport.id, userId: user.id },
       data: { status: "REVIEW_REQUIRED" },
     });
     return transaction.courseImport.findUnique({
-      where: { id: courseImport.id },
+      where: { id: courseImport.id, userId: user.id },
       include: {
         extractedCourses: {
           orderBy: { createdAt: "asc" },
@@ -525,8 +604,8 @@ app.post("/api/profile/course-imports", async (request, response) => {
   response.status(201).json(mapCourseImport(imported));
 });
 
-app.post("/api/profile/course-imports/:importId/confirm", async (request, response) => {
-  const { user, roadmap } = await getDemoContext();
+app.post("/api/profile/course-imports/:importId/confirm", authentication.authenticate, async (request, response) => {
+  const { user, roadmap } = await getAuthenticatedContext(request);
   const submittedCourses = request.body?.courses;
   if (!Array.isArray(submittedCourses) || submittedCourses.length > 500) {
     throw httpError(400, "Choose up to 500 extracted courses to confirm.");
@@ -613,14 +692,15 @@ app.post("/api/profile/course-imports/:importId/confirm", async (request, respon
         ? extracted.recognizedCourse
         : findCatalogMatch({ courseTitle: course.courseTitle }, catalog);
       if (isDuplicateCourse(course, existingCourses, requestKeys)) {
-        await transaction.extractedCourse.update({
-          where: { id: extracted.id },
+        const updated = await transaction.extractedCourse.updateMany({
+          where: { id: extracted.id, courseImportId: courseImport.id },
           data: {
             courseTitle: course.courseTitle,
             recognizedCourseId: catalogMatch?.id || null,
             reviewStatus: "CONFIRMED",
           },
         });
+        if (!updated.count) throw httpError(404, "Extracted course was not found.");
         skipped += 1;
         continue;
       }
@@ -633,8 +713,13 @@ app.post("/api/profile/course-imports/:importId/confirm", async (request, respon
           deduplicationKey: makeDeduplicationKey(null, course.courseTitle),
         },
       });
-      await transaction.extractedCourse.update({
-        where: { id: extracted.id },
+      const ownedStudentCourse = await transaction.studentCourse.findFirst({
+        where: { id: studentCourse.id, userId: user.id },
+        select: { id: true },
+      });
+      if (!ownedStudentCourse) throw httpError(404, "Student course was not found.");
+      const updatedExtractedCourse = await transaction.extractedCourse.updateMany({
+        where: { id: extracted.id, courseImportId: courseImport.id },
         data: {
           studentCourseId: studentCourse.id,
           recognizedCourseId: catalogMatch?.id || null,
@@ -642,6 +727,7 @@ app.post("/api/profile/course-imports/:importId/confirm", async (request, respon
           reviewStatus: "CONFIRMED",
         },
       });
+      if (!updatedExtractedCourse.count) throw httpError(404, "Extracted course was not found.");
       existingCourses.push({
         courseTitle: course.courseTitle,
         deduplicationKey: makeDeduplicationKey(null, course.courseTitle),
@@ -664,7 +750,7 @@ app.post("/api/profile/course-imports/:importId/confirm", async (request, respon
     }
 
     const updatedImport = await transaction.courseImport.update({
-      where: { id: courseImport.id },
+      where: { id: courseImport.id, userId: user.id },
       data: { status: "CONFIRMED" },
       include: {
         extractedCourses: {
@@ -695,8 +781,8 @@ app.post("/api/profile/course-imports/:importId/confirm", async (request, respon
   });
 });
 
-app.delete("/api/profile/course-imports/:importId", async (request, response) => {
-  const { user } = await getDemoContext();
+app.delete("/api/profile/course-imports/:importId", authentication.authenticate, async (request, response) => {
+  const { user } = await getAuthenticatedContext(request);
   await removeCourseImport(prisma, user.id, request.params.importId);
   response.status(204).end();
 });
@@ -724,15 +810,19 @@ app.use((error, _request, response, _next) => {
   });
 });
 
-const server = app.listen(port, host, () => {
-  console.log(`CareerPath demo API listening on http://${host}:${port}`);
-});
+export { app, prisma };
 
-async function shutdown() {
-  server.close(async () => {
-    await prisma.$disconnect();
-    process.exit(0);
+if (process.env.NODE_ENV !== "test") {
+  const server = app.listen(port, host, () => {
+    console.log(`CareerPath API listening on http://${host}:${port}`);
   });
+
+  async function shutdown() {
+    server.close(async () => {
+      await prisma.$disconnect();
+      process.exit(0);
+    });
+  }
+  process.on("SIGINT", shutdown);
+  process.on("SIGTERM", shutdown);
 }
-process.on("SIGINT", shutdown);
-process.on("SIGTERM", shutdown);

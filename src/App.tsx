@@ -11,10 +11,13 @@ import {
   unsaveJob,
   uploadCourseFileForExtraction,
   updateRoadmapActivity,
+  demoStudents,
+  type ApiSession,
   type AppData,
   type CompletedCourse,
   type CourseImport,
   type CourseConfirmation,
+  type DemoStudentId,
   type Job,
   type RoadmapItem,
 } from "./api";
@@ -50,6 +53,14 @@ type CourseUploadStatus = "idle" | "uploading" | "processing" | "success" | "err
 type PendingCourseFile = { details: SelectedFile; file: File };
 type CourseReviewDraft = CourseImport["extractedCourses"][number] & { originalCourseTitle: string };
 type SkillCoverageStatus = "In profile" | "Completed" | "Planned" | "Needs activity";
+
+export type AuthState = {
+  isLoading: boolean;
+  isAuthenticated: boolean;
+  getAccessToken: () => Promise<string>;
+  login: () => Promise<void>;
+  logout: () => void;
+};
 
 function getInitials(name: string): string {
   return name.split(/\s+/).filter(Boolean).slice(0, 2).map((part) => part[0]).join("").toUpperCase();
@@ -862,6 +873,16 @@ function ProfileView({
   skills,
   displayName,
   careerTitle,
+  university,
+  college,
+  concentration,
+  academicLevel,
+  expectedGraduation,
+  isAuthenticated,
+  demoStudentId,
+  onDemoStudentChange,
+  onSignIn,
+  onSignOut,
   onAddSkill,
   onRemoveSkill,
   courseFile,
@@ -881,6 +902,16 @@ function ProfileView({
   skills: string[];
   displayName: string;
   careerTitle: string;
+  university: string | null;
+  college: string | null;
+  concentration: string | null;
+  academicLevel: string | null;
+  expectedGraduation: string | null;
+  isAuthenticated: boolean;
+  demoStudentId: DemoStudentId;
+  onDemoStudentChange: (studentId: DemoStudentId) => void;
+  onSignIn: () => void;
+  onSignOut: () => void;
   onAddSkill: (skill: string) => Promise<void>;
   onRemoveSkill: (skill: string) => void;
   courseFile: SelectedFile | null;
@@ -910,7 +941,29 @@ function ProfileView({
       <div className="profile-layout">
         <aside className="panel profile-summary">
           <div className="profile-avatar">{getInitials(displayName)}<span><Icon name="check" size={14} /></span></div>
-          <h3>{displayName}</h3><p>CareerPath student</p><span className="partner-badge">UNC Charlotte</span>
+          <h3>{displayName}</h3><p>{isAuthenticated ? "Personal account" : "Demo profile"}</p>
+          {isAuthenticated ? (
+            <AppButton variant="secondary" onClick={onSignOut}>Log out</AppButton>
+          ) : (
+            <>
+              <AppButton onClick={onSignIn}>Sign In</AppButton>
+              <label className="demo-student-picker">
+                <span>Explore demo profile</span>
+                <select
+                  aria-label="Explore demo profile"
+                  value={demoStudentId}
+                  onChange={(event) => {
+                    const selected = demoStudents.find((student) => student.id === event.target.value);
+                    if (selected) onDemoStudentChange(selected.id);
+                  }}
+                >
+                  {demoStudents.map((student) => (
+                    <option key={student.id} value={student.id}>{student.name}</option>
+                  ))}
+                </select>
+              </label>
+            </>
+          )}
           <hr />
           <div className="profile-completion"><span><strong>84%</strong><small>Profile strength</small></span><i><b /></i></div>
           <p className="profile-hint"><Icon name="spark" size={17} /> Add a resume to improve your job matches.</p>
@@ -918,7 +971,14 @@ function ProfileView({
         <div className="profile-content">
           <section className="panel profile-section">
             <div className="section-heading"><div><span className="eyebrow">About you</span><h3>Academic details</h3></div><button className="text-button">Edit</button></div>
-            <div className="details-grid"><div><small>University</small><strong>UNC Charlotte</strong></div><div><small>College</small><strong>College of Computing & Informatics</strong></div><div><small>Career goal</small><strong>{careerTitle}</strong></div><div><small>Expected graduation</small><strong>May 2027</strong></div></div>
+            <div className="details-grid">
+              <div><small>University</small><strong>{university || "Not added yet"}</strong></div>
+              <div><small>College</small><strong>{college || "Not added yet"}</strong></div>
+              <div><small>Concentration</small><strong>{concentration || "Not added yet"}</strong></div>
+              <div><small>Academic level</small><strong>{academicLevel || "Not added yet"}</strong></div>
+              <div><small>Career goal</small><strong>{careerTitle}</strong></div>
+              <div><small>Expected graduation</small><strong>{expectedGraduation ? new Date(`${expectedGraduation}T00:00:00`).toLocaleDateString("en-US", { month: "long", year: "numeric" }) : "Not added yet"}</strong></div>
+            </div>
           </section>
           <section className="panel profile-section">
             <div className="section-heading"><div><span className="eyebrow">What you know</span><h3>Skills</h3></div><button className="text-button" onClick={() => setAdding(true)}><Icon name="plus" size={16} /> Add skill</button></div>
@@ -967,12 +1027,20 @@ function ProfileView({
   );
 }
 
-export default function App() {
+export default function App({ auth }: { auth?: AuthState } = {}) {
   const [view, setView] = useState<View>("home");
   const [menuOpen, setMenuOpen] = useState(false);
   const [data, setData] = useState<AppData | null>(null);
   const [loadError, setLoadError] = useState("");
   const [loading, setLoading] = useState(true);
+  const [demoStudentId, setDemoStudentId] = useState<DemoStudentId>("maya");
+  const isAuthenticated = Boolean(auth?.isAuthenticated);
+  const session = useMemo<ApiSession>(() => {
+    if (auth?.isAuthenticated) {
+      return { mode: "authenticated", getAccessToken: auth.getAccessToken };
+    }
+    return { mode: "demo", demoStudentId };
+  }, [auth, demoStudentId]);
   const [pendingCourseFile, setPendingCourseFile] = useState<PendingCourseFile | null>(null);
   const [courseUploadStatus, setCourseUploadStatus] = useState<CourseUploadStatus>("idle");
   const [courseUploadError, setCourseUploadError] = useState("");
@@ -985,7 +1053,15 @@ export default function App() {
 
   useEffect(() => {
     let active = true;
-    loadAppData().then((result) => {
+    if (auth?.isLoading) {
+      setLoading(true);
+      setData(null);
+      return () => { active = false; };
+    }
+    setLoading(true);
+    setData(null);
+    setLoadError("");
+    loadAppData(session).then((result) => {
       if (active) {
         setData(result);
         setLoadError("");
@@ -996,7 +1072,7 @@ export default function App() {
       if (active) setLoading(false);
     });
     return () => { active = false; };
-  }, []);
+  }, [auth?.isLoading, session]);
 
   const showToast = (message: string, isError = false) => {
     setToast(message);
@@ -1006,7 +1082,7 @@ export default function App() {
   const runMutation = async (action: () => Promise<unknown>, successMessage: string) => {
     try {
       await action();
-      const updated = await loadAppData();
+      const updated = await loadAppData(session);
       setData(updated);
       showToast(successMessage);
     } catch (error) {
@@ -1017,7 +1093,7 @@ export default function App() {
     if (!data) return Promise.resolve();
     const isSaved = data.savedJobIds.includes(id);
     return runMutation(
-      () => isSaved ? unsaveJob(id) : saveJob(id),
+      () => isSaved ? unsaveJob(session, id) : saveJob(session, id),
       isSaved ? "Removed from saved jobs" : "Job saved to your shortlist",
     );
   };
@@ -1028,10 +1104,10 @@ export default function App() {
       showToast("That skill is already in your profile", true);
       return Promise.resolve();
     }
-    return runMutation(() => addProfileSkillRequest(trimmedSkill), `${trimmedSkill} added to your profile`);
+    return runMutation(() => addProfileSkillRequest(session, trimmedSkill), `${trimmedSkill} added to your profile`);
   };
   const removeProfileSkill = (skill: string) => {
-    return runMutation(() => removeProfileSkillRequest(skill), `${skill} removed from your profile`);
+    return runMutation(() => removeProfileSkillRequest(session, skill), `${skill} removed from your profile`);
   };
   const addSkill = (skill: string) => {
     const trimmedSkill = skill.trim();
@@ -1045,7 +1121,7 @@ export default function App() {
       showToast(`${trimmedSkill} is already on your roadmap`);
       return Promise.resolve();
     }
-    return runMutation(() => createRoadmapActivity({
+    return runMutation(() => createRoadmapActivity(session, {
       title,
       category: "Skill",
       duration: "3 weeks",
@@ -1054,13 +1130,13 @@ export default function App() {
     }), `${trimmedSkill} added to your roadmap`);
   };
   const addRoadmapActivity = (activity: NewRoadmapItem) => {
-    return runMutation(() => createRoadmapActivity(activity), "Activity added to your roadmap");
+    return runMutation(() => createRoadmapActivity(session, activity), "Activity added to your roadmap");
   };
   const removeRoadmapActivity = (id: string) => {
-    return runMutation(() => deleteRoadmapActivity(id), "Activity removed from your roadmap");
+    return runMutation(() => deleteRoadmapActivity(session, id), "Activity removed from your roadmap");
   };
   const updateStatus = (id: string, status: RoadmapItem["status"]) => {
-    return runMutation(() => updateRoadmapActivity(id, status), "Roadmap progress updated");
+    return runMutation(() => updateRoadmapActivity(session, id, status), "Roadmap progress updated");
   };
   const courseFile: SelectedFile | null = pendingCourseFile?.details ?? (data?.courseImport
     ? { name: "Coursework import", type: "", size: 0 }
@@ -1080,6 +1156,7 @@ export default function App() {
     setCourseUploadError("");
     try {
       const result: CourseImport = await uploadCourseFileForExtraction(
+        session,
         pending.file,
         () => setCourseUploadStatus("processing"),
       );
@@ -1089,7 +1166,7 @@ export default function App() {
       if (result.status.toUpperCase() === "FAILED") {
         throw new Error("The backend could not process the course file.");
       }
-      if (result.status.toUpperCase() !== "REVIEW_REQUIRED") {
+      if (!["REVIEW_REQUIRED", "READY_FOR_REVIEW"].includes(result.status.toUpperCase())) {
         throw new Error(`The backend returned an unexpected course import status: ${result.status}.`);
       }
       setData((current) => current ? { ...current, courseImport: result } : current);
@@ -1112,13 +1189,13 @@ export default function App() {
     setConfirmingCourses(true);
     setCourseConfirmError("");
     try {
-      const result = await confirmCourseImportRequest(importId, courses);
+      const result = await confirmCourseImportRequest(session, importId, courses);
       const savedMessage = `${result.added} course${result.added === 1 ? "" : "s"} added${result.skipped ? `, ${result.skipped} duplicate${result.skipped === 1 ? "" : "s"} skipped` : ""}.`;
       const message = result.alreadyConfirmed ? "These courses were already confirmed." : savedMessage;
       setCourseUploadResultStatus(message);
       setData((current) => current ? { ...current, courseImport: result.courseImport } : current);
       try {
-        setData(await loadAppData());
+        setData(await loadAppData(session));
         showToast(message);
       } catch (error) {
         const refreshError = error instanceof Error ? error.message : "The saved course list could not be refreshed.";
@@ -1142,11 +1219,26 @@ export default function App() {
       return;
     }
     if (!data?.courseImport) return;
-    void runMutation(() => removeCourseFileRequest(data.courseImport!.id), "Uploaded file removed").then(() => {
+    void runMutation(() => removeCourseFileRequest(session, data.courseImport!.id), "Uploaded file removed").then(() => {
       setCourseUploadStatus("idle");
       setCourseUploadError("");
       setCourseUploadResultStatus(null);
     });
+  };
+  const signIn = () => {
+    if (!auth) {
+      showToast("Auth0 sign-in is not configured.", true);
+      return;
+    }
+    void auth.login().catch((error: unknown) => {
+      showToast(error instanceof Error ? error.message : "Sign-in could not be started.", true);
+    });
+  };
+  const signOut = () => {
+    if (!auth) return;
+    setData(null);
+    setLoading(true);
+    auth.logout();
   };
 
   const titles: Record<View, string> = { home: "Overview", jobs: "Explore jobs", saved: "Saved jobs", roadmap: "My roadmap", profile: "My profile" };
@@ -1161,6 +1253,7 @@ export default function App() {
           <p>{loadError || "The API did not return application data."}</p>
           <p>Start the Node API with <code>npm run dev:api</code>, then reload this page.</p>
           <AppButton onClick={() => window.location.reload()}>Retry</AppButton>
+          {isAuthenticated && <AppButton variant="secondary" onClick={signOut}>Log out and return to demo</AppButton>}
         </section>
       </main>
     );
@@ -1178,7 +1271,7 @@ export default function App() {
         {view === "jobs" && <JobsView jobs={matchedJobs} saved={saved} onToggleSave={toggleSave} onAddSkill={addSkill} />}
         {view === "saved" && <SavedView jobs={matchedJobs} saved={saved} onToggleSave={toggleSave} openJobs={() => setView("jobs")} />}
         {view === "roadmap" && <RoadmapView roadmap={roadmap} profileSkills={profileSkills} careerSkills={data.careerSkills} careerTitle={careerTitle} addActivity={addRoadmapActivity} onAddSkill={addSkill} removeActivity={removeRoadmapActivity} updateStatus={updateStatus} courseFile={courseFile} importCourses={importCourses} removeCourseFile={removeCourseFile} hasPendingCourseFile={Boolean(pendingCourseFile)} courseUploadStatus={courseUploadStatus} courseUploadError={courseUploadError} courseUploadResultStatus={courseUploadResultStatus} courseImport={data.courseImport} confirmingCourses={confirmingCourses} courseConfirmError={courseConfirmError} onConfirmCourses={confirmCourses} onUploadCourseFile={() => void submitCourseFile()} />}
-        {view === "profile" && <ProfileView skills={profileSkills} displayName={displayName} careerTitle={careerTitle} onAddSkill={addProfileSkill} onRemoveSkill={removeProfileSkill} courseFile={courseFile} onUploadFile={importCourses} onRemoveFile={removeCourseFile} hasPendingCourseFile={Boolean(pendingCourseFile)} courseUploadStatus={courseUploadStatus} courseUploadError={courseUploadError} courseUploadResultStatus={courseUploadResultStatus} courseImport={data.courseImport} confirmingCourses={confirmingCourses} courseConfirmError={courseConfirmError} completedCourses={data.completedCourses} onConfirmCourses={confirmCourses} onUploadCourseFile={() => void submitCourseFile()} />}
+        {view === "profile" && <ProfileView skills={profileSkills} displayName={displayName} careerTitle={careerTitle} university={data.user.university} college={data.user.college} concentration={data.user.concentration} academicLevel={data.user.academicLevel} expectedGraduation={data.user.expectedGraduation} isAuthenticated={isAuthenticated} demoStudentId={demoStudentId} onDemoStudentChange={setDemoStudentId} onSignIn={signIn} onSignOut={signOut} onAddSkill={addProfileSkill} onRemoveSkill={removeProfileSkill} courseFile={courseFile} onUploadFile={importCourses} onRemoveFile={removeCourseFile} hasPendingCourseFile={Boolean(pendingCourseFile)} courseUploadStatus={courseUploadStatus} courseUploadError={courseUploadError} courseUploadResultStatus={courseUploadResultStatus} courseImport={data.courseImport} confirmingCourses={confirmingCourses} courseConfirmError={courseConfirmError} completedCourses={data.completedCourses} onConfirmCourses={confirmCourses} onUploadCourseFile={() => void submitCourseFile()} />}
       </main>
       {toast && <div className={`toast ${toastIsError ? "error" : ""}`}><span><Icon name={toastIsError ? "close" : "check"} size={16} /></span>{toast}</div>}
     </div>

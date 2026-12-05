@@ -50,7 +50,16 @@ export type CompletedCourse = {
 };
 
 export type AppData = {
-  user: { id: string; displayName: string; career: string | null };
+  user: {
+    id: string;
+    displayName: string;
+    career: string | null;
+    university: string | null;
+    college: string | null;
+    concentration: string | null;
+    academicLevel: string | null;
+    expectedGraduation: string | null;
+  };
   profileSkills: string[];
   savedJobIds: string[];
   careerSkills: string[];
@@ -77,10 +86,164 @@ export type CourseConfirmationResult = {
   courseImport: CourseImport;
 };
 
-async function request<T>(path: string, method = "GET", body?: unknown): Promise<T> {
+export type DemoStudentId = "maya" | "jordan";
+export type ApiSession =
+  | { mode: "demo"; demoStudentId: DemoStudentId }
+  | { mode: "authenticated"; getAccessToken: () => Promise<string> };
+
+export const demoStudents: { id: DemoStudentId; name: string }[] = [
+  { id: "maya", name: "Maya Thompson" },
+  { id: "jordan", name: "Jordan Lee" },
+];
+
+const demoFallbackData: Record<DemoStudentId, AppData> = {
+  maya: {
+    user: {
+      id: "10000000-0000-4000-8000-000000000001",
+      displayName: "Maya Thompson",
+      career: "Cybersecurity Analyst",
+      university: "CareerPath Demo University",
+      college: "College of Computing",
+      concentration: "Cybersecurity",
+      academicLevel: "Junior",
+      expectedGraduation: "2027-05-15",
+    },
+    profileSkills: ["Python"],
+    savedJobIds: [],
+    careerSkills: ["Python", "Networking", "Linux", "SIEM", "Risk analysis"],
+    roadmap: [
+      {
+        id: "demo-roadmap-1",
+        title: "Python for Security Automation",
+        category: "Skill",
+        duration: "4 weeks",
+        status: "Completed",
+        description: "Build scripts for log analysis and security automation.",
+        skill: "Python",
+      },
+      {
+        id: "demo-roadmap-2",
+        title: "Networking Basics",
+        category: "Networking",
+        duration: "4 weeks",
+        status: "Not started",
+        description: "Learn TCP/IP, routing, DNS, and network security fundamentals.",
+        skill: "Networking",
+      },
+    ],
+    jobs: [
+      {
+        id: "demo-job-1",
+        title: "Cybersecurity Analyst Intern",
+        company: "Northstar Security",
+        location: "Remote",
+        type: "Internship",
+        posted: "today",
+        logo: "NS",
+        logoClass: "logo-teal",
+        requiredSkills: ["Python", "Networking", "Linux", "SIEM", "Risk analysis"],
+        description: "Help monitor security alerts, investigate events, and improve detection workflows.",
+        match: 20,
+        skills: ["Python"],
+        missing: ["Networking", "Linux", "SIEM", "Risk analysis"],
+      },
+      {
+        id: "demo-job-2",
+        title: "IT Support Specialist",
+        company: "Blue Harbor University",
+        location: "Boston, MA",
+        type: "Full-time",
+        posted: "2 days ago",
+        logo: "BH",
+        logoClass: "logo-blue",
+        requiredSkills: ["Networking", "Troubleshooting", "Customer service"],
+        description: "Support faculty and students with campus networking and computing issues.",
+        match: 0,
+        skills: [],
+        missing: ["Networking", "Troubleshooting", "Customer service"],
+      },
+    ],
+    courseImport: null,
+    completedCourses: [],
+  },
+  jordan: {
+    user: {
+      id: "10000000-0000-4000-8000-000000000002",
+      displayName: "Jordan Lee",
+      career: "Software Engineer",
+      university: "CareerPath Demo University",
+      college: "College of Computing",
+      concentration: "Software Engineering",
+      academicLevel: "Sophomore",
+      expectedGraduation: "2028-05-15",
+    },
+    profileSkills: ["Networking", "Linux", "Python", "SQL", "AWS Cloud"],
+    savedJobIds: ["60000000-0000-4000-8000-000000000004"],
+    careerSkills: ["Python", "React", "Git", "Data structures", "SQL", "AWS Cloud"],
+    roadmap: [
+      {
+        id: "a1000000-0000-4000-8000-000000000005",
+        title: "Review data structures",
+        category: "Skill",
+        duration: "3 weeks",
+        status: "In progress",
+        description: "Solve practice problems involving arrays, maps, trees, and runtime analysis.",
+        skill: "Data structures",
+      },
+      {
+        id: "a1000000-0000-4000-8000-000000000006",
+        title: "Build a React portfolio project",
+        category: "Project",
+        duration: "4 weeks",
+        status: "Not started",
+        description: "Ship a small accessible interface and document its implementation.",
+        skill: "React",
+      },
+    ],
+    jobs: [
+      {
+        id: "60000000-0000-4000-8000-000000000004",
+        title: "Cloud Support Associate",
+        company: "Red Ventures",
+        location: "Fort Mill, SC",
+        type: "Entry level",
+        posted: "today",
+        logo: "RV",
+        logoClass: "logo-blue",
+        requiredSkills: ["Linux", "Git", "AWS Cloud"],
+        description: "Help maintain cloud systems and work with engineering teams to investigate technical issues.",
+        match: 67,
+        skills: ["Linux", "AWS Cloud"],
+        missing: ["Git"],
+      },
+    ],
+    courseImport: null,
+    completedCourses: [],
+  },
+};
+
+const demoDataCache = new Map<DemoStudentId, AppData>();
+
+function getDemoData(session: ApiSession): AppData {
+  if (session.mode !== "demo") throw new Error("Demo data is not available in authenticated mode.");
+  const data = demoDataCache.get(session.demoStudentId);
+  if (!data) throw new Error("Demo data has not been loaded.");
+  return data;
+}
+
+async function request<T>(
+  path: string,
+  session: Extract<ApiSession, { mode: "authenticated" }>,
+  method = "GET",
+  body?: unknown,
+): Promise<T> {
+  const accessToken = await session.getAccessToken();
   const response = await fetch(`/api${path}`, {
     method,
-    headers: body === undefined ? undefined : { "Content-Type": "application/json" },
+    headers: {
+      Authorization: `Bearer ${accessToken}`,
+      ...(body === undefined ? {} : { "Content-Type": "application/json" }),
+    },
     body: body === undefined ? undefined : JSON.stringify(body),
   });
   if (!response.ok) {
@@ -136,14 +299,34 @@ export function isCourseImport(value: unknown): value is CourseImport {
 }
 
 export function uploadCourseFileForExtraction(
+  session: ApiSession,
   file: File,
   onProcessing?: () => void,
 ): Promise<CourseImport> {
-  return new Promise((resolve, reject) => {
+  if (session.mode === "demo") {
+    onProcessing?.();
+    const courseImport: CourseImport = {
+      id: "demo-course-import",
+      status: "READY_FOR_REVIEW",
+      extractedCourses: [
+        {
+          id: "demo-course-1",
+          courseTitle: "Introduction to Computer Networks",
+          skills: ["Networking"],
+          reviewStatus: "RECOGNIZED",
+        },
+      ],
+    };
+    getDemoData(session).courseImport = courseImport;
+    return Promise.resolve(structuredClone(courseImport));
+  }
+
+  return session.getAccessToken().then((accessToken) => new Promise((resolve, reject) => {
     const formData = new FormData();
     formData.append("file", file);
     const xhr = new XMLHttpRequest();
     xhr.open("POST", "/api/profile/course-imports");
+    xhr.setRequestHeader("Authorization", `Bearer ${accessToken}`);
     xhr.upload.addEventListener("load", () => onProcessing?.(), { once: true });
     xhr.addEventListener("load", () => {
       try {
@@ -155,24 +338,175 @@ export function uploadCourseFileForExtraction(
     xhr.addEventListener("error", () => reject(new Error("Course upload failed because the server could not be reached.")), { once: true });
     xhr.addEventListener("abort", () => reject(new Error("Course upload was canceled.")), { once: true });
     xhr.send(formData);
-  });
+  }));
 }
 
-export const loadAppData = () => request<AppData>("/bootstrap");
-export const saveJob = (id: string) => request<void>(`/jobs/${id}/saved`, "POST");
-export const unsaveJob = (id: string) => request<void>(`/jobs/${id}/saved`, "DELETE");
-export const createRoadmapActivity = (activity: Omit<RoadmapItem, "id" | "status">) =>
-  request<RoadmapItem>("/roadmap/activities", "POST", activity);
-export const updateRoadmapActivity = (id: string, status: RoadmapItem["status"]) =>
-  request<RoadmapItem>(`/roadmap/activities/${id}`, "PATCH", { status });
-export const deleteRoadmapActivity = (id: string) =>
-  request<void>(`/roadmap/activities/${id}`, "DELETE");
-export const addProfileSkill = (name: string) =>
-  request<{ name: string }>("/profile/skills", "POST", { name });
-export const removeProfileSkill = (name: string) =>
-  request<void>(`/profile/skills/${encodeURIComponent(name.trim().toLowerCase())}`, "DELETE");
-export const removeCourseFile = (id: string) => request<void>(`/profile/course-imports/${encodeURIComponent(id)}`, "DELETE");
-export const confirmCourseImport = (id: string, courses: CourseConfirmation[]) =>
-  request<CourseConfirmationResult>(`/profile/course-imports/${encodeURIComponent(id)}/confirm`, "POST", { courses });
-export const addLearningResourceToRoadmap = (resourceId: string) =>
-  request<RoadmapItem>("/roadmap/resources", "POST", { resourceId });
+export async function loadAppData(session: ApiSession): Promise<AppData> {
+  if (session.mode === "demo") {
+    const cachedData = demoDataCache.get(session.demoStudentId);
+    if (cachedData) return structuredClone(cachedData);
+    let data: AppData;
+    try {
+      data = await fetch(`/api/demo/${session.demoStudentId}`).then(async (response) => {
+        if (!response.ok) throw new Error(`Demo data request failed (${response.status}).`);
+        return response.json() as Promise<AppData>;
+      });
+    } catch (error) {
+      console.warn("Could not load the seeded demo profile; using its local demo fixture.", error);
+      data = structuredClone(demoFallbackData[session.demoStudentId]);
+    }
+    demoDataCache.set(session.demoStudentId, data);
+    return structuredClone(data);
+  }
+  return request<AppData>("/bootstrap", session);
+}
+
+export async function saveJob(session: ApiSession, id: string): Promise<void> {
+  if (session.mode === "demo") {
+    const data = getDemoData(session);
+    if (!data.savedJobIds.includes(id)) data.savedJobIds.push(id);
+    return;
+  }
+  await request<void>(`/jobs/${id}/saved`, session, "POST");
+}
+
+export async function unsaveJob(session: ApiSession, id: string): Promise<void> {
+  if (session.mode === "demo") {
+    const data = getDemoData(session);
+    data.savedJobIds = data.savedJobIds.filter((jobId) => jobId !== id);
+    return;
+  }
+  await request<void>(`/jobs/${id}/saved`, session, "DELETE");
+}
+
+export async function createRoadmapActivity(
+  session: ApiSession,
+  activity: Omit<RoadmapItem, "id" | "status">,
+): Promise<RoadmapItem> {
+  if (session.mode === "demo") {
+    const data = getDemoData(session);
+    const created = { ...activity, id: `demo-roadmap-${Date.now()}`, status: "Not started" as const };
+    data.roadmap.push(created);
+    return structuredClone(created);
+  }
+  return request<RoadmapItem>("/roadmap/activities", session, "POST", activity);
+}
+
+export async function updateRoadmapActivity(
+  session: ApiSession,
+  id: string,
+  status: RoadmapItem["status"],
+): Promise<RoadmapItem> {
+  if (session.mode === "demo") {
+    const data = getDemoData(session);
+    const activity = data.roadmap.find((item) => item.id === id);
+    if (!activity) throw new Error("The roadmap activity could not be found.");
+    activity.status = status;
+    return structuredClone(activity);
+  }
+  return request<RoadmapItem>(`/roadmap/activities/${id}`, session, "PATCH", { status });
+}
+
+export async function deleteRoadmapActivity(session: ApiSession, id: string): Promise<void> {
+  if (session.mode === "demo") {
+    const data = getDemoData(session);
+    data.roadmap = data.roadmap.filter((item) => item.id !== id);
+    return;
+  }
+  await request<void>(`/roadmap/activities/${id}`, session, "DELETE");
+}
+
+export async function addProfileSkill(session: ApiSession, name: string): Promise<{ name: string }> {
+  if (session.mode === "demo") {
+    const data = getDemoData(session);
+    const trimmed = name.trim();
+    if (!data.profileSkills.some((skill) => skill.toLowerCase() === trimmed.toLowerCase())) {
+      data.profileSkills.push(trimmed);
+    }
+    return { name: trimmed };
+  }
+  return request<{ name: string }>("/profile/skills", session, "POST", { name });
+}
+
+export async function removeProfileSkill(session: ApiSession, name: string): Promise<void> {
+  if (session.mode === "demo") {
+    const data = getDemoData(session);
+    data.profileSkills = data.profileSkills.filter(
+      (skill) => skill.trim().toLowerCase() !== name.trim().toLowerCase(),
+    );
+    return;
+  }
+  await request<void>(`/profile/skills/${encodeURIComponent(name.trim().toLowerCase())}`, session, "DELETE");
+}
+
+export async function removeCourseFile(session: ApiSession, id: string): Promise<void> {
+  if (session.mode === "demo") {
+    const data = getDemoData(session);
+    if (data.courseImport?.id === id) data.courseImport = null;
+    return;
+  }
+  await request<void>(`/profile/course-imports/${encodeURIComponent(id)}`, session, "DELETE");
+}
+
+export async function confirmCourseImport(
+  session: ApiSession,
+  id: string,
+  courses: CourseConfirmation[],
+): Promise<CourseConfirmationResult> {
+  if (session.mode === "demo") {
+    const data = getDemoData(session);
+    const courseImport: CourseImport = data.courseImport || {
+      id,
+      status: "READY_FOR_REVIEW",
+      extractedCourses: courses.map((course) => ({
+        ...course,
+        skills: ["Networking"],
+        reviewStatus: "CONFIRMED",
+      })),
+    };
+    data.courseImport = courseImport;
+    return {
+      added: courses.length,
+      skipped: 0,
+      roadmapActivitiesAdded: courses.length,
+      alreadyConfirmed: false,
+      courseImport,
+    };
+  }
+  return request<CourseConfirmationResult>(
+    `/profile/course-imports/${encodeURIComponent(id)}/confirm`,
+    session,
+    "POST",
+    { courses },
+  );
+}
+export async function addLearningResourceToRoadmap(
+  session: ApiSession,
+  resourceId: string,
+): Promise<RoadmapItem> {
+  if (session.mode === "demo") {
+    const data = getDemoData(session);
+    const resource = data.learningResources.find((item) => item.id === resourceId);
+
+    if (!resource) {
+      throw new Error("Learning resource could not be found.");
+    }
+
+    const activity: RoadmapItem = {
+      id: `demo-roadmap-${Date.now()}`,
+      title: resource.title,
+      category: "Course",
+      duration: resource.type === "Certification" ? "Certificate program" : "Self-paced",
+      status: "Not started",
+      description: resource.description,
+      learningResourceId: resource.id,
+      url: resource.url,
+      skill: resource.skills[0],
+    };
+
+    data.roadmap.push(activity);
+    return structuredClone(activity);
+  }
+
+  return request<RoadmapItem>("/roadmap/resources", session, "POST", { resourceId });
+}

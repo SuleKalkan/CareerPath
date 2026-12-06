@@ -191,16 +191,16 @@ describe("authenticated user data isolation", () => {
         position: 0,
       }],
     }
-    const findUnique = vi.spyOn(prisma.user, "findUnique").mockImplementation(async ({ where, select }) => {
+    const findFirst = vi.spyOn(prisma.user, "findFirst").mockImplementation(async ({ where }) => {
       if (where.id === "10000000-0000-4000-8000-000000000001") {
         expect(where.auth0Subject).toBeNull()
-        return select ? { id: demoMaya.id } : demoMaya
+        return demoMaya
       }
       if (where.id === "10000000-0000-4000-8000-000000000002") {
         expect(where.auth0Subject).toBeNull()
-        return select ? { id: demoUser.id } : demoUser
+        return demoUser
       }
-      return users[where.auth0Subject] || null
+      return null
     })
     const savedJobWrite = vi.spyOn(prisma.savedJob, "upsert").mockResolvedValue({})
 
@@ -214,7 +214,7 @@ describe("authenticated user data isolation", () => {
     expect(data.user.expectedGraduation).toBe("2028-05-15")
     expect(data.savedJobIds).toEqual(["demo-job"])
     expect(data.roadmap[0].description).toBe("Demo roadmap data")
-    expect(findUnique).toHaveBeenCalledWith(expect.objectContaining({
+    expect(findFirst).toHaveBeenCalledWith(expect.objectContaining({
       where: {
         id: "10000000-0000-4000-8000-000000000002",
         auth0Subject: null,

@@ -233,7 +233,7 @@ async function readCourseUpload(request) {
 
 async function getAuthenticatedContext(request) {
   if (request.authContext?.demo) {
-    const user = await prisma.user.findUnique({
+    const user = await prisma.user.findFirst({
       where: { id: request.authContext.demoUserId, auth0Subject: null },
       include: {
         profile: {
@@ -505,10 +505,6 @@ app.post("/api/roadmap/activities", authentication.authenticate, async (request,
   response.status(201).json(mapActivity(activity));
 });
 
-app.patch("/api/roadmap/activities/:activityId", authentication.authenticate, async (request, response) => {
-  const { roadmap } = await getAuthenticatedContext(request);
-const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
-
 app.get("/api/learning-resources", async (request, response) => {
   const skill = typeof request.query.skill === "string" ? normalize(request.query.skill) : "";
   const resources = await prisma.learningResource.findMany({
@@ -519,8 +515,8 @@ app.get("/api/learning-resources", async (request, response) => {
   response.json(resources.map(mapLearningResource));
 });
 
-app.post("/api/roadmap/resources", async (request, response) => {
-  const { roadmap } = await getDemoContext();
+app.post("/api/roadmap/resources", authentication.authenticate, async (request, response) => {
+  const { roadmap } = await getAuthenticatedContext(request);
   if (!roadmap) throw httpError(409, "Set a target career before editing a roadmap.");
   const resourceId = request.body?.resourceId;
   if (typeof resourceId !== "string" || !uuidPattern.test(resourceId)) {
@@ -561,8 +557,8 @@ app.post("/api/roadmap/resources", async (request, response) => {
   response.status(201).json(mapActivity(activity));
 });
 
-app.patch("/api/roadmap/activities/:activityId", async (request, response) => {
-  const { roadmap } = await getDemoContext();
+app.patch("/api/roadmap/activities/:activityId", authentication.authenticate, async (request, response) => {
+  const { roadmap } = await getAuthenticatedContext(request);
   if (!roadmap) throw httpError(404, "Roadmap not found.");
   const status = Object.entries(statusMap).find(([, label]) => label === request.body?.status)?.[0];
   if (!status) throw httpError(400, "Choose a valid activity status.");
@@ -573,11 +569,8 @@ app.patch("/api/roadmap/activities/:activityId", async (request, response) => {
   if (!updated.count) throw httpError(404, "Roadmap activity not found.");
   const activity = await prisma.roadmapActivity.findUnique({
     where: { id: request.params.activityId, roadmapId: roadmap.id },
-    include: { skill: true },
-    where: { id: request.params.activityId },
     include: { skill: true, learningResource: true },
   });
-  if (!activity) throw httpError(404, "Roadmap activity not found.");
   response.json(mapActivity(activity));
 });
 

@@ -145,14 +145,21 @@ describe("API sessions", () => {
     expect(jordan.user.displayName).toBe("Jordan Lee");
     expect(fetchMock).toHaveBeenCalledTimes(2);
     expect(fetchMock).toHaveBeenNthCalledWith(1, "/api/demo/maya");
-    expect(fetchMock).toHaveBeenNthCalledWith(2, "/api/demo/jordan");
+        expect(fetchMock).toHaveBeenNthCalledWith(2, "/api/demo/jordan");
+  });
+});
+
 describe("addLearningResourceToRoadmap", () => {
   afterEach(() => vi.unstubAllGlobals());
 
   it("posts only the resource id", async () => {
     const fetchMock = vi.fn().mockResolvedValue(new Response(JSON.stringify({ id: "a1" }), { status: 201 }));
     vi.stubGlobal("fetch", fetchMock);
-    await addLearningResourceToRoadmap("res-1");
+    const session = {
+      mode: "authenticated" as const,
+      getAccessToken: vi.fn(async () => "verified-access-token"),
+    };
+    await addLearningResourceToRoadmap(session, "res-1");
     expect(fetchMock).toHaveBeenCalledWith("/api/roadmap/resources", expect.objectContaining({
       method: "POST",
       body: JSON.stringify({ resourceId: "res-1" }),
@@ -163,6 +170,10 @@ describe("addLearningResourceToRoadmap", () => {
     vi.stubGlobal("fetch", vi.fn().mockResolvedValue(
       new Response(JSON.stringify({ error: "Python for Everybody is already on your roadmap." }), { status: 409 }),
     ));
-    await expect(addLearningResourceToRoadmap("res-1")).rejects.toThrow("already on your roadmap");
+    const session = {
+      mode: "authenticated" as const,
+      getAccessToken: vi.fn(async () => "verified-access-token"),
+    };
+    await expect(addLearningResourceToRoadmap(session, "res-1")).rejects.toThrow("already on your roadmap");
   });
 });

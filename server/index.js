@@ -352,7 +352,7 @@ async function buildBootstrap(request) {
     ...user.skills.map(({ skill }) => skill.normalizedName),
     ...user.courses.flatMap((course) => course.course?.skills.map(({ skill }) => skill.normalizedName) || []),
     ...activities
-      .filter((activity) => activity.category === "SKILL" && activity.status === "COMPLETED" && activity.skill)
+      .filter((activity) => activity.status === "COMPLETED" && activity.skill)
       .map((activity) => activity.skill.normalizedName),
   ]);
   const jobs = await prisma.jobOpportunity.findMany({

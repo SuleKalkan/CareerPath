@@ -147,6 +147,21 @@ describe("API sessions", () => {
     expect(fetchMock).toHaveBeenNthCalledWith(1, "/api/demo/maya");
         expect(fetchMock).toHaveBeenNthCalledWith(2, "/api/demo/jordan");
   });
+
+  it("recomputes offline demo job matches after a roadmap skill is completed", async () => {
+    vi.resetModules();
+    vi.stubGlobal("fetch", vi.fn().mockRejectedValue(new Error("database unavailable")));
+    const { loadAppData: loadFreshAppData, updateRoadmapActivity: updateFreshRoadmapActivity } = await import("./api");
+    const session = { mode: "demo" as const, demoStudentId: "maya" as const };
+
+    expect((await loadFreshAppData(session)).jobs[0].match).toBe(20);
+    await updateFreshRoadmapActivity(session, "demo-roadmap-2", "Completed");
+
+    const updated = await loadFreshAppData(session);
+    expect(updated.jobs[0].match).toBe(40);
+    expect(updated.jobs[0].skills).toContain("Networking");
+    expect(updated.jobs[0].missing).not.toContain("Networking");
+  });
 });
 
 describe("addLearningResourceToRoadmap", () => {

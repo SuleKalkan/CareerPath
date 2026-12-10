@@ -70,7 +70,7 @@ function getInitials(name: string): string {
 
 function getAcquiredSkills(profileSkills: string[], roadmap: RoadmapItem[]): Set<string> {
   const completedRoadmapSkills = roadmap
-    .filter((item) => item.category === "Skill" && item.status === "Completed" && item.skill)
+    .filter((item) => item.status === "Completed" && item.skill)
     .flatMap((item) => item.skill ? [item.skill.trim().toLowerCase()] : []);
 
   return new Set([

@@ -224,10 +224,29 @@ const demoFallbackData: Record<DemoStudentId, AppData> = {
 
 const demoDataCache = new Map<DemoStudentId, AppData>();
 
+function refreshDemoJobMatches(data: AppData): void {
+  const acquiredSkills = new Set([
+    ...data.profileSkills,
+    ...data.completedCourses.flatMap((course) => course.skills),
+    ...data.roadmap
+      .filter((activity) => activity.status === "Completed" && activity.skill)
+      .map((activity) => activity.skill as string),
+  ].map((skill) => skill.trim().toLowerCase()));
+
+  for (const job of data.jobs) {
+    job.skills = job.requiredSkills.filter((skill) => acquiredSkills.has(skill.trim().toLowerCase()));
+    job.missing = job.requiredSkills.filter((skill) => !acquiredSkills.has(skill.trim().toLowerCase()));
+    job.match = job.requiredSkills.length
+      ? Math.round((job.skills.length / job.requiredSkills.length) * 100)
+      : 0;
+  }
+}
+
 function getDemoData(session: ApiSession): AppData {
   if (session.mode !== "demo") throw new Error("Demo data is not available in authenticated mode.");
   const data = demoDataCache.get(session.demoStudentId);
   if (!data) throw new Error("Demo data has not been loaded.");
+  refreshDemoJobMatches(data);
   return data;
 }
 
@@ -344,7 +363,10 @@ export function uploadCourseFileForExtraction(
 export async function loadAppData(session: ApiSession): Promise<AppData> {
   if (session.mode === "demo") {
     const cachedData = demoDataCache.get(session.demoStudentId);
-    if (cachedData) return structuredClone(cachedData);
+    if (cachedData) {
+      refreshDemoJobMatches(cachedData);
+      return structuredClone(cachedData);
+    }
     let data: AppData;
     try {
       data = await fetch(`/api/demo/${session.demoStudentId}`).then(async (response) => {
@@ -355,6 +377,7 @@ export async function loadAppData(session: ApiSession): Promise<AppData> {
       console.warn("Could not load the seeded demo profile; using its local demo fixture.", error);
       data = structuredClone(demoFallbackData[session.demoStudentId]);
     }
+    refreshDemoJobMatches(data);
     demoDataCache.set(session.demoStudentId, data);
     return structuredClone(data);
   }
